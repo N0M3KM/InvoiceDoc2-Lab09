@@ -60,9 +60,16 @@ export default function LineItemRow({
   onProductCodeBlur,
   formatBaht,
   computeExtended,
+  computeDiscountAmount, 
+  computeNetPrice 
 }) {
   const i = index;
   const it = item;
+
+  const extended      = computeExtended(it);
+  const discountAmount = computeDiscountAmount(it);   // เพิ่ม
+  const netPrice       = computeNetPrice(it);          // เพิ่ม
+
   return (
     <tr
       draggable
@@ -134,11 +141,13 @@ export default function LineItemRow({
               </button>
             )}
           </div>
-          {productErrorRow === i && (
-            <span style={{ fontSize: "0.75rem", color: "#ef4444", marginTop: 4, display: "block" }}>Product not found</span>
-          )}
-        </div>
+            {productErrorRow === i && (
+              <span style={{ fontSize: "0.75rem", color: "#ef4444", marginTop: 4, display: "block" }}>Product not found</span>
+            )}
+          </div>
       </td>
+      
+
       <td>
         <input
           type="text"
@@ -150,6 +159,7 @@ export default function LineItemRow({
           style={{ padding: "6px 10px", fontSize: "0.9rem", background: "var(--bg-body)" }}
         />
       </td>
+
       <td className="text-center">
         <span
           style={{
@@ -165,6 +175,7 @@ export default function LineItemRow({
           {it.units_code || "-"}
         </span>
       </td>
+
       <td>
         <input
           type="number"
@@ -190,11 +201,37 @@ export default function LineItemRow({
           {formatBaht(it.unit_price)}
         </div>
       </td>
+
       <td>
         <div style={{ textAlign: "right", fontWeight: 600, color: "var(--primary)", fontSize: "0.95rem" }}>
-          {formatBaht(computeExtended(it))}
+          {formatBaht(extended)}
         </div>
       </td>
+
+      <td>
+        <input
+          type="number"
+          step="0.1"
+          min="0"
+          max="100"
+          value={it.line_discount_percent ?? 0}                                   
+          onChange={(e) => update(i, { line_discount_percent: e.target.value })}
+          className="form-control"
+          style={{ textAlign: "right", padding: "6px 10px", fontSize: "0.9rem", paddingLeft: "5px", paddingRight: "5px" }}
+        />
+      </td>
+      <td>
+        <div style={{ textAlign: "right", color: "#ef4444", padding: "8px 12px", fontSize: "0.9rem" }}>
+          {formatBaht(discountAmount)}
+        </div>
+      </td>
+
+      <td>
+        <div style={{ textAlign: "right", fontWeight: 600, color: "var(--primary)", fontSize: "0.95rem", padding: "8px 12px" }}>
+          {formatBaht(netPrice)} 
+        </div>
+      </td>
+
       <td>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 2 }}>
           <button type="button" onClick={() => moveUp(i)} disabled={i === 0} style={i === 0 ? disabledBtnStyle : actionBtnStyle} title="Move up">

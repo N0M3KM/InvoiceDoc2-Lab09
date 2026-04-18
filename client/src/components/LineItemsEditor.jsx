@@ -25,7 +25,7 @@ export default function LineItemsEditor({ value, onChange }) {
     function addRow() {
         onChange([
             ...items,
-            { product_code: "", product_name: "", quantity: 1, unit_price: 0 },
+            { product_code: "", product_name: "", quantity: 1, unit_price: 0, line_discount_percent: 0 },
         ]);
     }
 
@@ -146,12 +146,21 @@ export default function LineItemsEditor({ value, onChange }) {
     }
 
     function computeExtended(it) {
-        const q = Number(it.quantity || 0);
-        const up = Number(it.unit_price || 0);
-        return q * up;
+        return Math.round(Number(it.quantity || 0) * Number(it.unit_price || 0) * 100) / 100;
     }
 
-    const total = items.reduce((s, it) => s + computeExtended(it), 0);
+    function computeDiscountAmount(it) {
+        const extended = computeExtended(it);
+        const pct = Number(it.line_discount_percent || 0);
+        return Math.round(extended * pct / 100 * 100) / 100;
+    }
+
+    function computeNetPrice(it) {
+        return Math.round((computeExtended(it) - computeDiscountAmount(it)) * 100) / 100;
+    }
+
+    const totalPrice    = items.reduce((s, it) => s + computeExtended(it), 0);
+    const totalDiscount = items.reduce((s, it) => s + computeDiscountAmount(it), 0);
 
     return (
         <div className="card">
@@ -166,7 +175,8 @@ export default function LineItemsEditor({ value, onChange }) {
                 <div>
                     <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-main)' }}>Line Items</h4>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {items.length} item{items.length !== 1 ? 's' : ''} added • Drag to reorder
+                        {/* Display total line items */}
+                        {items.length} item{items.length !== 1 ? 's' : ''} added • Drag to reorder 
                     </span>
                 </div>
                 <button 
@@ -194,6 +204,9 @@ export default function LineItemsEditor({ value, onChange }) {
                             <th style={{ width: '10%' }} className="text-right">Qty <span className="required-marker">*</span></th>
                             <th style={{ width: '12%' }} className="text-right">Unit Price <span className="required-marker">*</span></th>
                             <th style={{ width: '12%' }} className="text-right">Extended</th>
+                            <th>Disc %</th>   
+                            <th>Disc Amt</th> 
+                            <th>Net Price</th> 
                             <th style={{ width: '100px' }} className="text-center">Actions</th>
                         </tr>
                     </thead>
@@ -223,11 +236,13 @@ export default function LineItemsEditor({ value, onChange }) {
                                 onProductCodeBlur={handleProductCodeBlur}
                                 formatBaht={formatBaht}
                                 computeExtended={computeExtended}
+                                computeDiscountAmount={computeDiscountAmount}
+                                computeNetPrice={computeNetPrice}
                             />
                         ))}
                         {items.length === 0 && (
                             <tr>
-                                <td colSpan="8" style={{ 
+                                <td colSpan="11" style={{ 
                                     padding: 40, 
                                     textAlign: 'center',
                                     color: 'var(--text-muted)'
@@ -261,20 +276,10 @@ export default function LineItemsEditor({ value, onChange }) {
                         background: 'var(--bg-body)',
                         borderRadius: 'var(--radius-sm)'
                     }}>
-                        <span style={{ 
-                            fontSize: '0.95rem',
-                            fontWeight: 600,
-                            color: 'var(--text-muted)'
-                        }}>
-                            Subtotal ({items.length} item{items.length !== 1 ? 's' : ''})
-                        </span>
-                        <span style={{ 
-                            fontSize: '1.25rem',
-                            fontWeight: 700,
-                            color: 'var(--primary)'
-                        }}>
-                            {formatBaht(total)}
-                        </span>
+                        <span>Total Price</span>
+                        <span>{formatBaht(totalPrice)}</span>
+                        <span>Total Discount</span>
+                        <span style={{ color: '#ef4444' }}>{formatBaht(totalDiscount )}</span>
                     </div>
                 </div>
             )}

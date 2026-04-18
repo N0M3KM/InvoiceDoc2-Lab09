@@ -30,9 +30,11 @@ export async function listInvoices({
   const { rows } = await pool.query(
     `
       SELECT i.invoice_no, i.invoice_date, i.amount_due,
-             c.name as customer_name
+             c.name as customer_name,
+             sp.name as sales_person_name
       FROM invoice i
       JOIN customer c ON c.id = i.customer_id
+      LEFT JOIN sales_person sp ON sp.id = i.sale_person_id
       WHERE i.invoice_no ILIKE $1 OR c.name ILIKE $1
       ORDER BY ${sortColumn} ${sortDirection} NULLS LAST, i.id DESC
       LIMIT $2 OFFSET $3
@@ -67,13 +69,16 @@ export async function getInvoice(idOrInvoiceNo) {
 
   const header = await pool.query(
     `
-      select i.invoice_no, i.invoice_date, i.total_amount, i.vat, i.amount_due,
+      select i.invoice_no, i.invoice_date, i.vat_rate, i.total_price, i.total_discount, i.vat_amount, i.amount_due,
              c.code as customer_code, c.name as customer_name,
              c.address_line1, c.address_line2,
-             co.name as country_name
+             co.name as country_name,
+             sp.code as sales_person_code,
+             sp.name as sales_person_name
       from invoice i
       join customer c on c.id = i.customer_id
       left join country co on co.id = c.country_id
+      left join sales_person sp on sp.id = i.sale_person_id
       where i.id = $1
     `,
     [id],
@@ -83,10 +88,9 @@ export async function getInvoice(idOrInvoiceNo) {
 
   const lines = await pool.query(
     `
-      select li.id,
-             p.code as product_code, p.name as product_name,
-             u.code as units_code,
-             li.quantity, li.unit_price, li.extended_price
+      select li.id, li.quantity, li.unit_price, li.extended_price, li.line_discount_percent, li.line_discount_amount, li.line_net_price ,    
+            p.code as product_code, p.name as product_name,
+            u.code as units_code
       from invoice_line_item li
       join product p on p.id = li.product_id
       join units u on u.id = p.units_id
@@ -99,7 +103,7 @@ export async function getInvoice(idOrInvoiceNo) {
   return { header: header.rows[0], line_items: lines.rows };
 }
 
-/** Resolve product_code to id and get unit_price. line_items use product_code (not product_id). */
+
 async function enrichLineItems(client, line_items) {
   const enriched = [];
   for (const li of line_items) {
@@ -113,12 +117,16 @@ async function enrichLineItems(client, line_items) {
     const product_id = pr.rows[0].id;
     const unit_price = li.unit_price ?? Number(pr.rows[0].unit_price ?? 0);
     const extended_price = Number(li.quantity) * Number(unit_price);
-    enriched.push({ ...li, product_id, unit_price, extended_price });
+    const line_discount_percent = Number(li.line_discount_percent || 0);
+    const line_discount_amount  = Math.round(extended_price * line_discount_percent / 100 * 100) / 100;
+    const line_net_price        = Math.round((extended_price - line_discount_amount) * 100) / 100;
+    enriched.push({ ...li, product_id, unit_price, extended_price,line_discount_percent, 
+                      line_discount_amount, line_net_price });
   }
   return enriched;
 }
 
-export async function createInvoice({ invoice_no, customer_code, invoice_date, vat_rate, line_items }) {
+export async function createInvoice({ invoice_no, customer_code, sales_person_code, invoice_date, vat_rate, line_items }) {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -128,6 +136,15 @@ export async function createInvoice({ invoice_no, customer_code, invoice_date, v
     if (cust.rowCount === 0) throw new Error(`Customer not found: ${code}`);
     const customer_id = cust.rows[0].id;
 
+    let resolvedSalesPersonCode = null;
+    if (sales_person_code && String(sales_person_code).trim() !== "" && sales_person_code !== "undefined") {
+      const sp = await client.query("SELECT id FROM sales_person WHERE code = $1", [sales_person_code]);
+      if (sp.rowCount === 0) {
+        throw new Error(`Sales person not found: ${sales_person_code}`);
+      }
+      resolvedSalesPersonCode = sp.rows[0].id;
+    }
+
     let resolvedInvoiceNo = invoice_no;
     if (!resolvedInvoiceNo || String(resolvedInvoiceNo).trim() === "") {
       const maxRes = await client.query("SELECT MAX(id) as m FROM invoice");
@@ -136,10 +153,10 @@ export async function createInvoice({ invoice_no, customer_code, invoice_date, v
     }
 
     const enriched = await enrichLineItems(client, line_items);
-
-    const total = enriched.reduce((s, x) => s + x.extended_price, 0);
-    const vat = total * vat_rate;
-    const amount_due = total + vat;
+    const total_price    = enriched.reduce((s, x) => s + x.extended_price, 0);
+    const total_discount = enriched.reduce((s, x) => s + x.line_discount_amount, 0); 
+    const vat_amount     = Math.round((total_price - total_discount) * Number(vat_rate) * 100) / 100;
+    const amount_due     = (total_price - total_discount) + vat_amount;
 
     if (cust.rows[0].credit_limit != null) {
       const limit = Number(cust.rows[0].credit_limit);
@@ -150,15 +167,18 @@ export async function createInvoice({ invoice_no, customer_code, invoice_date, v
 
     const inv = await client.query(
       `
-        insert into invoice (id, created_at, invoice_no, invoice_date, customer_id, total_amount, vat, amount_due)
+        insert into invoice (id, created_at, invoice_no, invoice_date, customer_id, 
+        sale_person_id, vat_rate, total_price, total_discount, vat_amount, amount_due)
         values (
           (select coalesce(max(id),0)+1 from invoice),
           now(),
-          $1,$2,$3,$4,$5,$6
+          $1,$2,$3,$4,$5,$6,$7,$8,$9
         )
         returning id, invoice_no
       `,
-      [resolvedInvoiceNo, invoice_date, customer_id, total, vat, amount_due],
+      [resolvedInvoiceNo, invoice_date, customer_id, resolvedSalesPersonCode, Number(vat_rate), total_price,
+        total_discount, vat_amount, amount_due
+      ],
     );
 
     const invoice_id = inv.rows[0].id;
@@ -166,17 +186,17 @@ export async function createInvoice({ invoice_no, customer_code, invoice_date, v
     for (const li of enriched) {
       await client.query(
         `
-          insert into invoice_line_item (id, created_at, invoice_id, product_id, quantity, unit_price, extended_price)
+          insert into invoice_line_item (id, created_at, invoice_id, product_id, quantity, unit_price, extended_price, line_discount_percent, line_discount_amount, line_net_price)
           values (
             (select coalesce(max(id),0)+1 from invoice_line_item),
             now(),
-            $1,$2,$3,$4,$5
+            $1,$2,$3,$4,$5, $6, $7, $8
           )
         `,
-        [invoice_id, li.product_id, li.quantity, li.unit_price, li.extended_price],
+        [invoice_id, li.product_id, li.quantity, li.unit_price, li.extended_price, li.line_discount_percent, li.line_discount_amount, li.line_net_price],
       );
     }
-
+      
     await client.query("commit");
     return { invoice_no: inv.rows[0].invoice_no };
   } catch (err) {
@@ -201,8 +221,9 @@ export async function deleteInvoice(idOrInvoiceNo) {
 
 export async function updateInvoice(
   idOrInvoiceNo,
-  { invoice_no, customer_code, invoice_date, vat_rate, line_items },
+  { invoice_no, customer_code, sales_person_code, invoice_date, vat_rate, line_items },
 ) {
+
   let id = idOrInvoiceNo;
   if (typeof idOrInvoiceNo === "string" && String(idOrInvoiceNo).trim() !== "" && isNaN(Number(idOrInvoiceNo))) {
     id = await resolveInvoiceId(String(idOrInvoiceNo).trim());
@@ -233,6 +254,17 @@ export async function updateInvoice(
       }
     }
 
+    let resolvedSalesPersonCode = null;
+    if (sales_person_code && String(sales_person_code).trim() !== "" && sales_person_code !== "undefined") {
+      const sp = await client.query("SELECT id FROM sales_person WHERE code = $1", [sales_person_code]);
+      if (sp.rowCount === 0) {
+        throw new Error(`Sales person not found: ${sales_person_code}`);
+      }
+      resolvedSalesPersonCode = sp.rows[0].id;
+    } else {
+      resolvedSalesPersonCode = null;
+    }
+
     let resolvedInvoiceNo = (invoice_no != null && String(invoice_no).trim() !== "") ? String(invoice_no).trim() : null;
     if (resolvedInvoiceNo === null) {
       const cur = await client.query("SELECT invoice_no FROM invoice WHERE id=$1", [id]);
@@ -243,10 +275,12 @@ export async function updateInvoice(
     await client.query(
       `
         UPDATE invoice 
-        SET invoice_no=$1, invoice_date=$2, customer_id=$3, total_amount=$4, vat=$5, amount_due=$6
-        WHERE id=$7
+        SET invoice_no=$1, invoice_date=$2, customer_id=$3, sale_person_id=$4, vat_rate=$5, total_price=$6, 
+        total_discount=$7, vat_amount=$8, amount_due=$9
+        WHERE id=$10
       `,
-      [resolvedInvoiceNo, invoice_date, customer_id, total, vat, amount_due, id],
+      [resolvedInvoiceNo, invoice_date, customer_id, resolvedSalesPersonCode, Number(vat_rate), total_price, 
+        total_discount, vat_amount, amount_due, id]
     );
 
     const keptLineIds = line_items.filter((li) => li.id != null && Number(li.id) > 0).map((li) => Number(li.id));
@@ -267,10 +301,10 @@ export async function updateInvoice(
         await client.query(
           `
             UPDATE invoice_line_item
-            SET product_id=$1, quantity=$2, unit_price=$3, extended_price=$4
-            WHERE id=$5 AND invoice_id=$6
+            SET product_id=$1, quantity=$2, unit_price=$3, extended_price=$4, line_discount_percent=$5, line_discount_amount=$6, line_net_price=$7
+            WHERE id=$8 AND invoice_id=$9
           `,
-          [li.product_id, li.quantity, li.unit_price, extended_price, lineId, id],
+          [li.product_id, li.quantity, li.unit_price, li.extended_price, li.line_discount_percent, li.line_discount_amount, li.line_net_price, lineId, id]
         );
       } else {
         await client.query(
