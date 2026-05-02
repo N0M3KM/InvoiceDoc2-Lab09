@@ -12,9 +12,13 @@ import ProductList from "./pages/products/ProductList.jsx";
 import ProductPage from "./pages/products/ProductPage.jsx";
 import SalesPersonList from "./pages/salesPersons/SalesPersonList.jsx";
 import SalesPersonPage from "./pages/salesPersons/SalesPersonPage.jsx";
+import ReceiptList from "./pages/receipt/ReceiptList.jsx";
+import ReceiptPage from "./pages/receipt/ReceiptPage.jsx";     
+import ReceiptReports from "./pages/reports/ReceiptReports.jsx";
 import Reports from "./pages/reports/Reports.jsx";
 import { http } from "./api/http.js";
 import "./index.css";
+
 
 // Collapsible submenu (e.g. Reports → Product Sales, Monthly Sales)
 function SubMenu({ icon, label, children, basePath }) {
@@ -82,6 +86,14 @@ function Sidebar() {
           <svg style={{ marginRight: 10 }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
           Products
         </NavLink>
+        <NavLink to="/receipts" className={getLinkClass}>
+          <svg style={{ marginRight: 10 }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          Receipts
+        </NavLink>
         
         <SubMenu 
           basePath="/reports"
@@ -96,6 +108,12 @@ function Sidebar() {
           </NavLink>
           <NavLink to="/reports/customer-sales" className={getSubLinkClass}>
             Customer Buying
+          </NavLink>
+          <NavLink to="/reports/receipt-list" className={getSubLinkClass}>
+            Receipt List
+          </NavLink>
+          <NavLink to="/reports/invoice-receipt" className={getSubLinkClass}>
+            Invoice &amp; Receipt
           </NavLink>
         </SubMenu>
       </nav>
@@ -211,6 +229,12 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         <Route path="/sales-persons/new" element={<Layout><SalesPersonPage mode="create" /></Layout>} /> 
         <Route path="/sales-persons/:code" element={<Layout><SalesPersonPage mode="view" /></Layout>} />  
         <Route path="/sales-persons/:code/edit" element={<Layout><SalesPersonPage mode="edit" /></Layout>} /> 
+        <Route path="/receipts" element={<Layout><ReceiptList /></Layout>} />                                
+        <Route path="/receipts/new" element={<Layout><ReceiptPage mode="create" /></Layout>} />             
+        <Route path="/receipts/:receiptNo/edit" element={<Layout><ReceiptPage mode="edit" /></Layout>} />    
+        <Route path="/receipts/:receiptNo" element={<Layout><ReceiptPage mode="view" /></Layout>} />       
+        <Route path="/reports/receipt-list" element={<Layout><ReceiptReports tab="receipt-list" /></Layout>} /> 
+        <Route path="/reports/invoice-receipt" element={<Layout><ReceiptReports tab="invoice-receipt" /></Layout>} />
       </Routes>
     </BrowserRouter>
   </React.StrictMode>

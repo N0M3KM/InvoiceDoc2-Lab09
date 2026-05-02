@@ -1,4 +1,3 @@
-// Invoice list: click Delete → show confirm modal → call delete API → refresh table via refreshTrigger
 import React from "react";
 import { toast } from "react-toastify";
 import { listInvoices, deleteInvoice } from "../../api/invoices.api.js";
@@ -11,13 +10,10 @@ export default function InvoiceList() {
     const [confirmModal, setConfirmModal] = React.useState({ isOpen: false, id: null });
     const [alertModal, setAlertModal] = React.useState({ isOpen: false, message: "" });
     const [refreshTrigger, setRefreshTrigger] = React.useState(0);
-
     const closeConfirm = () => setConfirmModal({ isOpen: false, id: null });
-
     const handleDelete = (id) => {
         setConfirmModal({ isOpen: true, id });
     };
-
     const confirmDelete = async () => {
         try {
             await deleteInvoice(confirmModal.id);
@@ -31,7 +27,6 @@ export default function InvoiceList() {
             closeConfirm();
         }
     };
-
     const columns = [
         { key: "invoice_no", label: "Invoice No" },
         { key: "customer_name", label: "Customer" },
@@ -39,7 +34,6 @@ export default function InvoiceList() {
         { key: "invoice_date", label: "Date", render: v => formatDate(v) },
         { key: "amount_due", label: "Amount Due", align: "right", render: v => <span className="font-bold">{formatBaht(v)}</span> }
     ];
-
     return (
         <>
             <ConfirmModal

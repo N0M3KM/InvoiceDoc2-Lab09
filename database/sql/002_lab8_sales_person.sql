@@ -3,7 +3,7 @@ create table if not exists sales_person (
   created_at     timestamp default now(),
   code           text unique not null,
   name           text not null,
-  start_work_date   date    -- วันที่เริ่มงาน
+  start_work_date   date
 );
 
 alter table invoice
